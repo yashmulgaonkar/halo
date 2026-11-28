@@ -29,6 +29,7 @@ void Settings::defaults() {
   clock24h = false;
   senTempOffset = 0.0f;
   senHumOffset = 0.0f;
+  no2Offset = 0.0f;
   co2Asc = false;
   startupBlink = true;
   batteryFitted = false;
@@ -73,10 +74,16 @@ void Settings::load() {
   clock24h = g_prefs.getBool("clk24", clock24h);
   senTempOffset = g_prefs.getFloat("sTOff", senTempOffset);
   senHumOffset = g_prefs.getFloat("sHOff", senHumOffset);
+  no2Offset = g_prefs.getFloat("nOff", no2Offset);
   tempBias = g_prefs.getFloat("tBias", tempBias);
   humBias = g_prefs.getFloat("hBias", humBias);
-  gasBias[0] = g_prefs.getFloat("gbHcho", gasBias[0]);
-  gasBias[1] = g_prefs.getFloat("gbNox", gasBias[1]);
+  for (int i = 0; i < 6; i++) {
+    char key[8];
+    snprintf(key, sizeof(key), "gb%d", i);
+    gasBias[i] = g_prefs.getFloat(key, gasBias[i]);
+  }
+  gasBias[6] = g_prefs.getFloat("gbNox", gasBias[6]);
+  gasBias[7] = g_prefs.getFloat("gbHcho", gasBias[7]);
   co2Asc = g_prefs.getBool("asc", co2Asc);
   startupBlink = g_prefs.getBool("blink", startupBlink);
   batteryFitted = g_prefs.getBool("bat", batteryFitted);
@@ -110,10 +117,16 @@ void Settings::save() const {
   g_prefs.putBool("clk24", clock24h);
   g_prefs.putFloat("sTOff", senTempOffset);
   g_prefs.putFloat("sHOff", senHumOffset);
+  g_prefs.putFloat("nOff", no2Offset);
   g_prefs.putFloat("tBias", tempBias);
   g_prefs.putFloat("hBias", humBias);
-  g_prefs.putFloat("gbHcho", gasBias[0]);
-  g_prefs.putFloat("gbNox", gasBias[1]);
+  for (int i = 0; i < 6; i++) {
+    char key[8];
+    snprintf(key, sizeof(key), "gb%d", i);
+    g_prefs.putFloat(key, gasBias[i]);
+  }
+  g_prefs.putFloat("gbNox", gasBias[6]);
+  g_prefs.putFloat("gbHcho", gasBias[7]);
   g_prefs.putBool("asc", co2Asc);
   g_prefs.putBool("blink", startupBlink);
   g_prefs.putBool("bat", batteryFitted);

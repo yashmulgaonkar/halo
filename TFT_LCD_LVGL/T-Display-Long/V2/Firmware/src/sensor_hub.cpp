@@ -18,6 +18,7 @@ SensirionI2cSen66 g_sen;
 SensirionI2cSfa4x g_sfa;
 Adafruit_BMP5xx g_bmp;
 uint8_t g_bmpAddr = BMP5XX_DEFAULT_ADDRESS;
+constexpr uint8_t kMicsAddr = 0x75;
 
 float clampHum(float h) {
   if (h < 0) return 0;
@@ -31,6 +32,22 @@ SensorHub& sensors() { return g_sensors; }
 bool SensorHub::probe(uint8_t address) {
   Wire1.beginTransmission(address);
   return Wire1.endTransmission() == 0;
+}
+
+bool SensorHub::micsWrite(uint8_t reg, uint8_t value) {
+  Wire1.beginTransmission(kMicsAddr);
+  Wire1.write(reg);
+  Wire1.write(value);
+  return Wire1.endTransmission() == 0;
+}
+
+bool SensorHub::micsRead(uint8_t reg, uint8_t* data, size_t len) {
+  Wire1.beginTransmission(kMicsAddr);
+  Wire1.write(reg);
+  if (Wire1.endTransmission(false) != 0) return false;
+  if (Wire1.requestFrom(kMicsAddr, (uint8_t)len) != (int)len) return false;
+  for (size_t i = 0; i < len; i++) data[i] = Wire1.read();
+  return true;
 }
 
 void SensorHub::begin() {
@@ -101,6 +118,24 @@ void SensorHub::begin() {
     }
   } else {
     Serial.println("BMP580 not found");
+  }
+
+  readings_.micsPresent = probe(kMicsAddr);
+  if (readings_.micsPresent) {
+    uint8_t mode = 0;
+    if (!micsRead(0x0A, &mode, 1)) {
+      readings_.micsPresent = false;
+      Serial.println("MiCS-4514 read failed");
+    } else if (mode == 0x00) {
+      micsWrite(0x0A, 0x01);
+      micsReadyAtMs_ = millis() + 180000;
+      Serial.println("MiCS-4514 waking, 3 min warmup");
+    } else {
+      micsReadyAtMs_ = millis();
+      Serial.println("MiCS-4514 already awake");
+    }
+  } else {
+    Serial.println("MiCS-4514 not found");
   }
 
   started_ = true;
@@ -198,8 +233,8 @@ void SensorHub::readParticles() {
   // NaN is the sensor's "unknown": NOx for the first ~10 s after start, and CO2
   // (0xFFFF) for the first few seconds.
   if (!isnan(nox)) {
-    readings_.nox = nox + cfg.gasBias[1];
-    appliedGas_[1] = cfg.gasBias[1];
+    readings_.nox = nox + cfg.gasBias[6];
+    appliedGas_[6] = cfg.gasBias[6];
     readings_.noxOk = true;
   }
   if (co2 > 0 && co2 != 0xFFFF) {
@@ -220,11 +255,66 @@ void SensorHub::readFormaldehyde() {
   uint16_t status = 0;
   int16_t err = g_sfa.readMeasurementData(hcho, hum, temp, status);
   if (err || isnan(hcho)) return;
-  readings_.hcho = hcho + settings().gasBias[0];
-  appliedGas_[0] = settings().gasBias[0];
+  readings_.hcho = hcho + settings().gasBias[7];
+  appliedGas_[7] = settings().gasBias[7];
   readings_.sfaTempC = temp;
   readings_.sfaHum = clampHum(hum);
   readings_.sfaOk = true;
+}
+
+void SensorHub::readGases() {
+  readings_.micsOk = false;
+  readings_.micsReady = false;
+  if (!readings_.micsPresent) return;
+  if ((int32_t)(millis() - micsReadyAtMs_) < 0) return;
+  readings_.micsReady = true;
+
+  uint8_t data[6];
+  if (!micsRead(0x04, data, 6)) return;
+  uint16_t ox = ((uint16_t)data[0] << 8) | data[1];
+  uint16_t red = ((uint16_t)data[2] << 8) | data[3];
+  uint16_t power = ((uint16_t)data[4] << 8) | data[5];
+
+  if (!micsCalibrated_) {
+    oxCal_ = (float)((int)power - (int)ox);
+    redCal_ = (float)((int)power - (int)red);
+    micsCalibrated_ = (oxCal_ != 0.0f && redCal_ != 0.0f);
+    Serial.printf("MiCS cal ox=%.0f red=%.0f\n", oxCal_, redCal_);
+    return;
+  }
+
+  float redF = (float)((int)power - (int)red) / redCal_;
+  float oxF = (float)((int)power - (int)ox) / oxCal_;
+
+  float co = 0;
+  if (redF > 3.4f) co = 0;
+  else if (redF < 0.01f) co = 1000;
+  else co = 4.2f / powf(redF, 1.2f);
+
+  float no2 = 0;
+  if (oxF >= 0.3f) no2 = 0.164f * powf(oxF, 0.975f);
+  no2 -= settings().no2Offset;
+
+  float ch4 = 0;
+  if (redF <= 0.9f && redF >= 0.5f) ch4 = 630.0f / powf(redF, 4.4f);
+
+  float ethanol = 0;
+  if (redF <= 1.0f && redF >= 0.02f) ethanol = 1.52f / powf(redF, 1.55f);
+
+  float h2 = 0;
+  if (redF <= 0.9f && redF >= 0.02f) h2 = 0.85f / powf(redF, 1.75f);
+
+  float nh3 = 0;
+  if (redF <= 0.98f && redF >= 0.2532f) nh3 = 0.9f / powf(redF, 4.6f);
+
+  readings_.co = co + settings().gasBias[0];
+  readings_.no2 = no2 + settings().gasBias[1];
+  readings_.h2 = h2 + settings().gasBias[2];
+  readings_.ch4 = ch4 + settings().gasBias[3];
+  readings_.ethanol = ethanol + settings().gasBias[4];
+  readings_.nh3 = nh3 + settings().gasBias[5];
+  for (int i = 0; i < 6; i++) appliedGas_[i] = settings().gasBias[i];
+  readings_.micsOk = true;
 }
 
 void SensorHub::syncBias() {
@@ -232,13 +322,17 @@ void SensorHub::syncBias() {
   if (readings_.senOk) {
     readings_.senTempC += cfg.tempBias - appliedTemp_;
     readings_.senHum = clampHum(readings_.senHum + (cfg.humBias - appliedHum_));
-    if (readings_.noxOk) readings_.nox += cfg.gasBias[1] - appliedGas_[1];
+    if (readings_.noxOk) readings_.nox += cfg.gasBias[6] - appliedGas_[6];
   }
-  if (readings_.sfaOk) readings_.hcho += cfg.gasBias[0] - appliedGas_[0];
+  if (readings_.sfaOk) readings_.hcho += cfg.gasBias[7] - appliedGas_[7];
+  if (readings_.micsOk) {
+    float* vals[] = {&readings_.co, &readings_.no2, &readings_.h2, &readings_.ch4, &readings_.ethanol, &readings_.nh3};
+    for (int i = 0; i < 6; i++) *vals[i] += cfg.gasBias[i] - appliedGas_[i];
+  }
   appliedTemp_ = cfg.tempBias;
   appliedHum_ = cfg.humBias;
-  for (int i = 0; i < 2; i++) appliedGas_[i] = cfg.gasBias[i];
-  if (readings_.senOk || readings_.sfaOk) readings_.updatedMs = millis();
+  for (int i = 0; i < 8; i++) appliedGas_[i] = cfg.gasBias[i];
+  if (readings_.senOk || readings_.sfaOk || readings_.micsOk) readings_.updatedMs = millis();
 }
 
 void SensorHub::updateNowcast() {
@@ -300,6 +394,7 @@ void SensorHub::poll(bool mqttConnected) {
   readClimate();
   readParticles();
   readFormaldehyde();
+  readGases();
   updateNowcast();
   readings_.updatedMs = now;
 

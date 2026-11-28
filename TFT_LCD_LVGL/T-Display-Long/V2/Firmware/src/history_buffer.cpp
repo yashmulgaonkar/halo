@@ -55,15 +55,21 @@ void HistoryBuffer::sample(const Readings& readings, uint32_t epoch, uint16_t in
   s.epoch = epoch;
   s.v[0] = (float)readings.aqi;
   s.v[1] = finite(readings.co2Ok ? readings.co2 : NAN);
-  s.v[2] = finite(readings.sfaOk ? readings.hcho : NAN);
-  s.v[3] = finite(readings.senOk && readings.noxOk ? readings.nox : NAN);
-  s.v[4] = finite(readings.senOk ? readings.pm1 : NAN);
-  s.v[5] = finite(readings.senOk ? readings.pm25 : NAN);
-  s.v[6] = finite(readings.senOk ? readings.pm4 : NAN);
-  s.v[7] = finite(readings.senOk ? readings.pm10 : NAN);
-  s.v[8] = finite(readings.senOk ? readings.senTempC : NAN);
-  s.v[9] = finite(readings.senOk ? readings.voc : NAN);
-  s.v[10] = finite(readings.senOk ? readings.senHum : NAN);
+  s.v[2] = finite(readings.micsOk ? readings.no2 : NAN);
+  s.v[3] = finite(readings.micsOk ? readings.co : NAN);
+  s.v[4] = finite(readings.micsOk ? readings.h2 : NAN);
+  s.v[5] = finite(readings.micsOk ? readings.ch4 : NAN);
+  s.v[6] = finite(readings.micsOk ? readings.ethanol : NAN);
+  s.v[7] = finite(readings.micsOk ? readings.nh3 : NAN);
+  s.v[8] = finite(readings.senOk ? readings.pm1 : NAN);
+  s.v[9] = finite(readings.senOk ? readings.pm25 : NAN);
+  s.v[10] = finite(readings.senOk ? readings.pm4 : NAN);
+  s.v[11] = finite(readings.senOk ? readings.pm10 : NAN);
+  s.v[12] = finite(readings.senOk ? readings.senTempC : NAN);
+  s.v[13] = finite(readings.senOk ? readings.voc : NAN);
+  s.v[14] = finite(readings.senOk ? readings.senHum : NAN);
+  s.v[15] = finite(readings.sfaOk ? readings.hcho : NAN);
+  s.v[16] = finite(readings.senOk && readings.noxOk ? readings.nox : NAN);
 
   head_ = (head_ + 1) % cap_;
   if (count_ < cap_) count_++;
@@ -108,12 +114,14 @@ bool HistoryBuffer::nextBatch(char* out, size_t cap) {
   out[used] = 0;
   for (uint16_t i = 0; i < batch; i++) {
     const Sample& s = data_[(oldest + flushSent_ + i) % cap_];
-    char entry[220];
+    char entry[320];
     int n = snprintf(entry, sizeof(entry),
-                     "%s{\"ts\":%lu,\"q\":%.0f,\"c2\":%.0f,\"hc\":%.1f,\"nx\":%.0f,\"p1\":%.1f,"
-                     "\"p25\":%.1f,\"p4\":%.1f,\"p10\":%.1f,\"tm\":%.1f,\"vc\":%.0f,\"rh\":%.0f}",
+                     "%s{\"ts\":%lu,\"q\":%.0f,\"c2\":%.0f,\"n2\":%.2f,\"co\":%.2f,\"h2\":%.2f,"
+                     "\"c4\":%.2f,\"et\":%.2f,\"n3\":%.2f,\"p1\":%.1f,\"p25\":%.1f,\"p4\":%.1f,"
+                     "\"p10\":%.1f,\"tm\":%.1f,\"vc\":%.0f,\"rh\":%.0f,\"hc\":%.1f,\"nx\":%.0f}",
                      (i == 0 ? "" : ","), (unsigned long)s.epoch, s.v[0], s.v[1], s.v[2], s.v[3], s.v[4],
-                     s.v[5], s.v[6], s.v[7], s.v[8], s.v[9], s.v[10]);
+                     s.v[5], s.v[6], s.v[7], s.v[8], s.v[9], s.v[10], s.v[11], s.v[12], s.v[13], s.v[14],
+                     s.v[15], s.v[16]);
     if (n < 0 || used + (size_t)n + 2 >= cap) break;
     memcpy(out + used, entry, (size_t)n);
     used += (size_t)n;

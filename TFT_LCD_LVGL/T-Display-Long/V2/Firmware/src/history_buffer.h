@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Offline ring of the AQI, CO2, formaldehyde, NOx, PM, temperature, VOC and humidity.
+// Offline ring of the the V1 15 fields plus formaldehyde and NOx.
 // Samples are taken only while MQTT is down, then drained after reconnect.
 class HistoryBuffer {
  public:
@@ -21,7 +21,7 @@ class HistoryBuffer {
  private:
   struct Sample {
     uint32_t epoch;
-    float v[11];
+    float v[17];
   };
 
   void ensure(uint16_t cap);

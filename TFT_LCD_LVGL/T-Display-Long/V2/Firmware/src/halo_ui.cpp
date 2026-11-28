@@ -402,9 +402,9 @@ void HaloUi::buildGases(lv_obj_t* tile) {
 
   buildMenu(tile, 1);
 
-  const char* names[] = {"HCHO", "NOx"};
-  const char* units[] = {"ppb", "idx"};
-  for (int i = 0; i < 2; i++) {
+  const char* names[] = {"CO", "NO2", "H2", "CH4", "Ethanol", "NH3", "NOx", "HCHO"};
+  const char* units[] = {"ppm", "ppm", "ppm", "ppm", "ppm", "ppm", "idx", "ppb"};
+  for (int i = 0; i < 8; i++) {
     lv_obj_t* row = card(tile, 58);
     lv_obj_set_style_pad_left(row, 16, 0);
     gasPip_[i] = lv_obj_create(row);
@@ -579,12 +579,12 @@ void HaloUi::refresh(const UiStatus& status) {
   }
 
   // Formaldehyde bands (ppb): ~8 is the long-term guideline, ~81 the WHO 30-minute limit.
-  const float gasValues[] = {r.hcho, r.nox};
-  const bool gasOk[] = {r.sfaOk, r.senOk && r.noxOk};
-  const float g1[] = {8, 150};
-  const float g2[] = {30, 250};
-  const float g3[] = {81, 400};
-  for (int i = 0; i < 2; i++) {
+  const float gasValues[] = {r.co, r.no2, r.h2, r.ch4, r.ethanol, r.nh3, r.nox, r.hcho};
+  const bool gasOk[] = {r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.senOk && r.noxOk, r.sfaOk};
+  const float g1[] = {15, 0.03f, 0.4f, 2, 0.5f, 0.5f, 150, 8};
+  const float g2[] = {30, 0.06f, 1, 10, 1.5f, 1, 250, 30};
+  const float g3[] = {36, 0.1f, 2, -1, 3, 2, 400, 81};
+  for (int i = 0; i < 8; i++) {
     if (!gasOk[i]) {
       setReading(gasValue_[i], "--");
       lv_obj_set_style_text_color(gasValue_[i], hex(kMuted), 0);
@@ -592,7 +592,7 @@ void HaloUi::refresh(const UiStatus& status) {
       continue;
     }
     char buf[16];
-    snprintf(buf, sizeof(buf), "%.1f", gasValues[i]);
+    snprintf(buf, sizeof(buf), (i >= 6) ? "%.1f" : "%.2f", gasValues[i]);
     setReading(gasValue_[i], buf);
     lv_color_t color = upperBand(gasValues[i], g1[i], g2[i], g3[i]);
     lv_obj_set_style_text_color(gasValue_[i], color, 0);
@@ -607,15 +607,19 @@ void HaloUi::refresh(const UiStatus& status) {
   if (days) snprintf(uptime, sizeof(uptime), "%lud %luh %lum", days, hours, mins);
   else snprintf(uptime, sizeof(uptime), "%luh %lum", hours, mins);
 
+  const char* mics = "missing";
+  if (r.micsPresent && r.micsReady) mics = r.micsOk ? "live" : "calibrating";
+  else if (r.micsPresent) mics = "warming";
+
   lv_label_set_text_fmt(devBody_,
                         "Name  %s\nFirmware  " HALO_FW_VERSION
                         "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nUptime  %s\n\n"
-                        "%s  %s\nBMP580  %s\nSFA40  %s",
+                        "%s  %s\nBMP580  %s\nSFA40  %s\nMiCS-4514  %s",
                         status.hostname ? status.hostname : "--", status.wifi ? "connected" : "offline",
                         status.ip ? status.ip : "--",
                         status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"), uptime,
                         r.senName[0] ? r.senName : "SEN66", r.senPresent ? "ok" : "missing",
-                        r.bmpPresent ? "ok" : "missing", r.sfaPresent ? (r.sfaOk ? "ok" : "warming") : "missing");
+                        r.bmpPresent ? "ok" : "missing", r.sfaPresent ? (r.sfaOk ? "ok" : "warming") : "missing", mics);
   if (biasEdit_ >= 0) showBiasValue();
 }
 
@@ -683,6 +687,8 @@ void HaloUi::showBiasValue() {
     snprintf(buf, sizeof(buf), "%+.1f %s", shown, unitSuffix(cfg.tempUnit));
   } else if (biasEdit_ == 1) {
     snprintf(buf, sizeof(buf), "%+.0f %%", cfg.humBias);
+  } else if (biasEdit_ == 3 || biasEdit_ == 6) {
+    snprintf(buf, sizeof(buf), "%+.2f", cfg.gasBias[biasEdit_ - 2]);
   } else {
     snprintf(buf, sizeof(buf), "%+.1f", cfg.gasBias[biasEdit_ - 2]);
   }
@@ -690,7 +696,7 @@ void HaloUi::showBiasValue() {
 }
 
 void HaloUi::openBias(int id) {
-  if (id < 0 || id > 3) return;
+  if (id < 0 || id > 9) return;
   evlog("BIAS open %d", id);
   biasEdit_ = id;
   biasOpenMs_ = millis();
@@ -741,7 +747,7 @@ void HaloUi::openBias(int id) {
       lv_obj_add_event_cb(btn, onBiasStep, LV_EVENT_CLICKED, (void*)(intptr_t)dirs[i]);
     }
   }
-  const char* titles[] = {"TEMP", "HUMIDITY", "HCHO", "NOX"};
+  const char* titles[] = {"TEMP", "HUMIDITY", "CO", "NO2", "H2", "CH4", "ETHANOL", "NH3", "NOX", "HCHO"};
   lv_label_set_text(biasTitle_, titles[id]);
   showBiasValue();
   lv_obj_clear_flag(biasShade_, LV_OBJ_FLAG_HIDDEN);
@@ -755,9 +761,9 @@ void HaloUi::stepBias(int dir) {
     cfg.tempBias = clampStep(cfg.tempBias + dir * step, -20.0f, 20.0f);
   } else if (biasEdit_ == 1) {
     cfg.humBias = clampStep(cfg.humBias + dir, -30.0f, 30.0f);
-  } else if (biasEdit_ >= 2 && biasEdit_ <= 3) {
+  } else if (biasEdit_ >= 2 && biasEdit_ <= 9) {
     float& bias = cfg.gasBias[biasEdit_ - 2];
-    float step = 0.1f;
+    float step = (biasEdit_ == 3 || biasEdit_ == 6) ? 0.01f : 0.1f;
     bias = clampStep(bias + dir * step, -50.0f, 50.0f);
   } else {
     return;

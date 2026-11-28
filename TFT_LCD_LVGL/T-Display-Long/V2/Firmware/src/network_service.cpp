@@ -39,10 +39,16 @@ struct SensorEnt {
 
 const SensorEnt kSensors[] = {
     {"co2", "CO2", "ppm", "carbon_dioxide", nullptr, "measurement", 0},
+    {"nitrogen_dioxide", "Nitrogen Dioxide", "ppm", nullptr, nullptr, "measurement", 2},
+    {"carbon_monoxide", "Carbon Monoxide", "ppm", "carbon_monoxide", nullptr, "measurement", 2},
+    {"hydrogen", "Hydrogen", "ppm", nullptr, nullptr, "measurement", 2},
+    {"methane", "Methane", "ppm", nullptr, nullptr, "measurement", 2},
+    {"ethanol", "Ethanol", "ppm", nullptr, nullptr, "measurement", 2},
+    {"ammonia", "Ammonia", "ppm", nullptr, nullptr, "measurement", 2},
     {"formaldehyde", "Formaldehyde", "ppb", nullptr, nullptr, "measurement", 1},
-    {"bmp580_temperature", "BMP580 Temperature", "캜", "temperature", nullptr, "measurement", 1},
+    {"bmp580_temperature", "BMP580 Temperature", "째C", "temperature", nullptr, "measurement", 1},
     {"bmp580_pressure", "BMP580 Pressure", "hPa", "pressure", nullptr, "measurement", 1},
-    {"sfa40_temperature", "SFA40 Temperature", "캜", "temperature", nullptr, "measurement", 1},
+    {"sfa40_temperature", "SFA40 Temperature", "째C", "temperature", nullptr, "measurement", 1},
     {"sfa40_humidity", "SFA40 Humidity", "%", "humidity", nullptr, "measurement", 0},
     {"pm1", "PM <1\xC2\xB5m Weight concentration", "\xC2\xB5g/m\xC2\xB3", nullptr, nullptr, "measurement", 1},
     {"pm25", "PM <2.5\xC2\xB5m Weight concentration", "\xC2\xB5g/m\xC2\xB3", "pm25", nullptr, "measurement", 1},
@@ -265,6 +271,12 @@ void portalNav(String& page, bool setup) {
 
 bool lookup(const char* key, const Readings& r, bool wifi, float& out) {
   if (strcmp(key, "co2") == 0) { out = r.co2; return r.co2Ok; }
+  if (strcmp(key, "nitrogen_dioxide") == 0) { out = r.no2; return r.micsOk; }
+  if (strcmp(key, "carbon_monoxide") == 0) { out = r.co; return r.micsOk; }
+  if (strcmp(key, "hydrogen") == 0) { out = r.h2; return r.micsOk; }
+  if (strcmp(key, "methane") == 0) { out = r.ch4; return r.micsOk; }
+  if (strcmp(key, "ethanol") == 0) { out = r.ethanol; return r.micsOk; }
+  if (strcmp(key, "ammonia") == 0) { out = r.nh3; return r.micsOk; }
   if (strcmp(key, "formaldehyde") == 0) { out = r.hcho; return r.sfaOk; }
   if (strcmp(key, "bmp580_temperature") == 0) { out = r.bmpTempC; return r.bmpOk; }
   if (strcmp(key, "bmp580_pressure") == 0) { out = r.bmpPressureHpa; return r.bmpOk; }
@@ -638,11 +650,18 @@ void NetworkService::publishDiscovery() {
   };
   num("sen66_temp_offset", "SEN66 Temperature Offset", -70, 70, 0.1f, "째C");
   num("sen66_hum_offset", "SEN66 Humidity Offset", -70, 70, 0.1f, "%");
+  num("no2_offset", "MICS4514 NO2 Offset", -1, 1, 0.01f, "ppm");
   num("history_interval", "AQI History Sample Interval", 30, 1800, 30, "s");
   num("history_days", "AQI History Max Coverage", 0.5f, 7, 0.5f, "days");
   num("page_interval", "Screen Cycle Timeout", 0, 300, 1, "s");
   num("temp_bias", "Temperature Bias", -20, 20, 0.1f, "째C");
   num("hum_bias", "Humidity Bias", -30, 30, 1, "%");
+  num("co_bias", "CO Bias", -50, 50, 0.1f, "ppm");
+  num("no2_bias", "NO2 Bias", -50, 50, 0.01f, "ppm");
+  num("h2_bias", "Hydrogen Bias", -50, 50, 0.1f, "ppm");
+  num("ch4_bias", "Methane Bias", -50, 50, 0.1f, "ppm");
+  num("ethanol_bias", "Ethanol Bias", -50, 50, 0.01f, "ppm");
+  num("nh3_bias", "Ammonia Bias", -50, 50, 0.1f, "ppm");
   num("hcho_bias", "Formaldehyde Bias", -50, 50, 0.1f, "ppb");
   num("nox_bias", "NOx Bias", -50, 50, 0.1f, "idx");
 
@@ -865,13 +884,20 @@ void NetworkService::publishStates(bool force) {
   };
   pubNum("sen66_temp_offset", cfg.senTempOffset, 1);
   pubNum("sen66_hum_offset", cfg.senHumOffset, 1);
+  pubNum("no2_offset", cfg.no2Offset, 2);
   pubNum("history_interval", cfg.historyIntervalS, 0);
   pubNum("history_days", cfg.historyDays, 1);
   pubNum("page_interval", cfg.pageIntervalS, 0);
   pubNum("temp_bias", cfg.tempBias, 1);
   pubNum("hum_bias", cfg.humBias, 0);
-  pubNum("hcho_bias", cfg.gasBias[0], 1);
-  pubNum("nox_bias", cfg.gasBias[1], 1);
+  pubNum("co_bias", cfg.gasBias[0], 1);
+  pubNum("no2_bias", cfg.gasBias[1], 2);
+  pubNum("h2_bias", cfg.gasBias[2], 1);
+  pubNum("ch4_bias", cfg.gasBias[3], 1);
+  pubNum("ethanol_bias", cfg.gasBias[4], 2);
+  pubNum("nh3_bias", cfg.gasBias[5], 1);
+  pubNum("hcho_bias", cfg.gasBias[7], 1);
+  pubNum("nox_bias", cfg.gasBias[6], 1);
 
   snprintf(topic, sizeof(topic), "%s/select/temp_unit", root_);
   mqtt_.publish(topic, cfg.tempUnitName(), true);
@@ -982,12 +1008,33 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "number/hum_bias") == 0) {
     float v = atof(body);
     if (v >= -30 && v <= 30) { cfg.humBias = v; save = true; }
-  } else if (strcmp(cmd, "number/hcho_bias") == 0) {
+  } else if (strcmp(cmd, "number/no2_offset") == 0) {
+    float v = atof(body);
+    if (v >= -1 && v <= 1) { cfg.no2Offset = v; save = true; }
+  } else if (strcmp(cmd, "number/co_bias") == 0) {
     float v = atof(body);
     if (v >= -50 && v <= 50) { cfg.gasBias[0] = v; save = true; }
-  } else if (strcmp(cmd, "number/nox_bias") == 0) {
+  } else if (strcmp(cmd, "number/no2_bias") == 0) {
     float v = atof(body);
     if (v >= -50 && v <= 50) { cfg.gasBias[1] = v; save = true; }
+  } else if (strcmp(cmd, "number/h2_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[2] = v; save = true; }
+  } else if (strcmp(cmd, "number/ch4_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[3] = v; save = true; }
+  } else if (strcmp(cmd, "number/ethanol_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[4] = v; save = true; }
+  } else if (strcmp(cmd, "number/nh3_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[5] = v; save = true; }
+  } else if (strcmp(cmd, "number/hcho_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[7] = v; save = true; }
+  } else if (strcmp(cmd, "number/nox_bias") == 0) {
+    float v = atof(body);
+    if (v >= -50 && v <= 50) { cfg.gasBias[6] = v; save = true; }
   } else if (strcmp(cmd, "select/temp_unit") == 0) {
     cfg.setTempUnitName(body);
     save = true;
@@ -1348,15 +1395,15 @@ void NetworkService::sendStatus() {
          r.senOk ? bandCss(r.voc, 150, 250, 400) : "#93a0b5");
   page += "</section><h2>GASES</h2><section class=grid>";
 
-  const char* gasNames[] = {"HCHO", "NOX"};
-  const char* gasUnits[] = {"ppb", "idx"};
-  const float gasValues[] = {r.hcho, r.nox};
-  const bool gasOk[] = {r.sfaOk, r.senOk && r.noxOk};
-  const float g1[] = {8, 150};
-  const float g2[] = {30, 250};
-  const float g3[] = {81, 400};
-  const int gasDecimals[] = {1, 1};
-  for (int i = 0; i < 2; i++) {
+  const char* gasNames[] = {"CO", "NO2", "H2", "CH4", "ETHANOL", "NH3", "NOX", "HCHO"};
+  const char* gasUnits[] = {"ppm", "ppm", "ppm", "ppm", "ppm", "ppm", "idx", "ppb"};
+  const float gasValues[] = {r.co, r.no2, r.h2, r.ch4, r.ethanol, r.nh3, r.nox, r.hcho};
+  const bool gasOk[] = {r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.micsOk, r.senOk && r.noxOk, r.sfaOk};
+  const float g1[] = {15, 0.03f, 0.4f, 2, 0.5f, 0.5f, 150, 8};
+  const float g2[] = {30, 0.06f, 1, 10, 1.5f, 1, 250, 30};
+  const float g3[] = {36, 0.1f, 2, -1, 3, 2, 400, 81};
+  const int gasDecimals[] = {2, 2, 2, 2, 2, 2, 1, 1};
+  for (int i = 0; i < 8; i++) {
     metric(page, gasNames[i], readingText(gasOk[i], gasValues[i], gasDecimals[i]), gasUnits[i],
            gasOk[i] ? bandCss(gasValues[i], g1[i], g2[i], g3[i]) : "#93a0b5");
   }
@@ -1370,6 +1417,15 @@ void NetworkService::sendStatus() {
   if (days) snprintf(uptime, sizeof(uptime), "%lud %luh %lum", days, hours, mins);
   else snprintf(uptime, sizeof(uptime), "%luh %lum", hours, mins);
 
+  const char* mics = "missing";
+  const char* micsColor = "#f07167";
+  if (r.micsPresent && r.micsReady) {
+    mics = r.micsOk ? "live" : "calibrating";
+    micsColor = r.micsOk ? "#3ddc97" : "#e6c85c";
+  } else if (r.micsPresent) {
+    mics = "warming";
+    micsColor = "#e6c85c";
+  }
   String particle = htmlEscape(r.senName[0] ? r.senName : "SEN66");
   metric(page, "UPTIME", uptime, "", "#f4f7fb");
   metric(page, "WIFI", wifiConnected() ? "connected" : "offline", htmlEscape(cfg.wifiSsid).c_str(),
@@ -1379,6 +1435,7 @@ void NetworkService::sendStatus() {
   metric(page, "BACKLIGHT", String(backlight().level()), "/ 255", backlight().level() ? "#f4f7fb" : "#93a0b5");
   metric(page, particle.c_str(), r.senPresent ? "ok" : "missing", "CO2 / PM / VOC", r.senPresent ? "#3ddc97" : "#f07167");
   metric(page, "BMP580", r.bmpPresent ? "ok" : "missing", "pressure", r.bmpPresent ? "#3ddc97" : "#f07167");
+  metric(page, "MICS-4514", mics, "gases", micsColor);
   metric(page, "SFA40", r.sfaPresent ? (r.sfaOk ? "ok" : "warming") : "missing", "formaldehyde",
          r.sfaPresent ? (r.sfaOk ? "#3ddc97" : "#e6c85c") : "#f07167");
   page += "</section><h2>FIRMWARE</h2><section class=panel>";

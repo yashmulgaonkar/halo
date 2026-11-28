@@ -17,9 +17,10 @@ struct Settings {
   bool clock24h;
   float senTempOffset;
   float senHumOffset;
+  float no2Offset;
   float tempBias;
   float humBias;
-  float gasBias[2];  // 0 = formaldehyde (ppb), 1 = NOx index
+  float gasBias[8];  // CO, NO2, H2, CH4, ethanol, NH3, NOx, formaldehyde
   bool co2Asc;
   bool startupBlink;
   bool batteryFitted;  // SY6970: keep the battery path and charging on

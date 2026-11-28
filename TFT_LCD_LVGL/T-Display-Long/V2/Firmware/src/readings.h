@@ -5,6 +5,8 @@
 struct Readings {
   uint32_t updatedMs = 0;
 
+  bool micsPresent = false;
+  bool micsReady = false;
   bool senPresent = false;
   bool bmpPresent = false;
   bool sfaPresent = false;
@@ -14,6 +16,7 @@ struct Readings {
   bool noxOk = false;
   bool bmpOk = false;
   bool sfaOk = false;
+  bool micsOk = false;
 
   float co2 = 0;
   float pm1 = 0;
@@ -27,6 +30,12 @@ struct Readings {
   char senName[16] = {};
   float bmpTempC = 0;
   float bmpPressureHpa = 0;
+  float co = 0;
+  float no2 = 0;
+  float h2 = 0;
+  float ch4 = 0;
+  float ethanol = 0;
+  float nh3 = 0;
   float hcho = 0;  // ppb, SFA40
   float sfaTempC = 0;
   float sfaHum = 0;
