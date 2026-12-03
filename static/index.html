@@ -79,10 +79,27 @@
         text-align: center;
         margin: 16px 0 8px;
       }
-      .recover-link {
-        display: block;
+      .recover-status {
         margin-top: 12px;
-        font-size: 0.9em;
+        font-weight: 600;
+        text-align: center;
+      }
+      .recover-status.ok {
+        color: #1b8a5a;
+      }
+      .recover-status.err {
+        color: #c0392b;
+      }
+      #recover-bar {
+        width: 100%;
+        margin-top: 10px;
+      }
+      #recover-log {
+        max-height: 240px;
+        overflow: auto;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
       }
       @media (prefers-color-scheme: dark) {
         body {
@@ -99,9 +116,16 @@
         .footer {
           border-top-color: #2c3544;
         }
+        .recover-status.ok {
+          color: #3ddc97;
+        }
+        .recover-status.err {
+          color: #f07167;
+        }
       }
     </style>
     <script type="module" src="https://unpkg.com/esp-web-tools@8.0.1/dist/web/install-button.js?module"></script>
+    <script type="module" src="./recover.js"></script>
   </head>
   <body>
     <div class="content">
@@ -112,7 +136,7 @@
       </p>
       <p>
         <strong>HALO stuck restarting, or the installer says "Failed to initialize"?</strong>
-        Use <a href="./recover.html">Recover HALO</a>. It catches the board between restarts,
+        Use <a href="#recover">Recover HALO</a> below. It catches the board between restarts,
         so you don't need the BOOT or RST buttons, and installs the LVGL firmware (new UI).
       </p>
 
@@ -143,7 +167,40 @@
           <esp-web-install-button manifest="./firmware-lvgl/manifest.json">
             <button slot="activate">Install HALO LVGL firmware (new UI)</button>
           </esp-web-install-button>
-          <a class="recover-link" href="./recover.html">Recover a board stuck restarting</a>
+        </p>
+      </section>
+
+      <section class="choice" id="recover">
+        <h2>Recover HALO</h2>
+        <p>
+          Use this when HALO keeps restarting and the normal installer says
+          <em>"Failed to initialize"</em>. It keeps trying until it catches the board,
+          so you don't need the BOOT or RST buttons. It then installs the latest
+          HALO LVGL firmware (new UI).
+        </p>
+        <ol>
+          <li>Use Chrome or Edge on a computer, and plug HALO in with a USB-C data cable.</li>
+          <li>Click <strong>Recover HALO</strong> and pick HALO's port. It may be called
+            <em>USB JTAG/serial debug unit</em>. If it isn't listed yet, wait a second;
+            it comes and goes while HALO restarts.</li>
+          <li>Leave the cable plugged in and this tab open until it says it's done.</li>
+        </ol>
+        <p class="button-row">
+          <button type="button" id="recover-go">Recover HALO</button>
+        </p>
+        <div id="recover-status" class="recover-status"></div>
+        <progress id="recover-bar" class="hidden" max="100" value="0"></progress>
+        <p id="recover-unsupported" class="hidden">
+          This browser can't talk to USB serial devices. Open this page in Chrome or Edge on a computer.
+        </p>
+        <details>
+          <summary>Details</summary>
+          <pre id="recover-log"></pre>
+        </details>
+        <p>
+          Afterwards HALO starts in setup mode: join <strong>Halo Hotspot</strong> and open
+          <a href="http://192.168.4.1">http://192.168.4.1</a>. Still stuck? See
+          <a href="https://github.com/yashmulgaonkar/halo/wiki/Troubleshooting">Troubleshooting</a>.
         </p>
       </section>
 
