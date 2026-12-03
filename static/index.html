@@ -94,6 +94,30 @@
         width: 100%;
         margin-top: 10px;
       }
+      .console-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+        margin: 16px 0 8px;
+      }
+      .console-status {
+        text-align: center;
+        font-size: 0.9em;
+        min-height: 1.4em;
+      }
+      #console-out {
+        height: 320px;
+        overflow: auto;
+        margin: 8px 0 12px;
+        padding: 10px;
+        border-radius: 8px;
+        background: #0c0e12;
+        color: #d7dde8;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
       #recover-log {
         max-height: 240px;
         overflow: auto;
@@ -126,6 +150,7 @@
     </style>
     <script type="module" src="https://unpkg.com/esp-web-tools@8.0.1/dist/web/install-button.js?module"></script>
     <script type="module" src="./recover.js"></script>
+    <script type="module" src="./console.js"></script>
   </head>
   <body>
     <div class="content">
@@ -202,6 +227,29 @@
           <a href="http://192.168.4.1">http://192.168.4.1</a>. Still stuck? See
           <a href="https://github.com/yashmulgaonkar/halo/wiki/Troubleshooting">Troubleshooting</a>.
         </p>
+      </section>
+
+      <section class="choice" id="device-log">
+        <h2>Device log</h2>
+        <p>
+          See what HALO prints over USB, for example when the screen or touch isn't working.
+          Plug HALO in, click <strong>Restart &amp; capture</strong> to record it starting up,
+          then <strong>Copy log</strong> and paste it into a
+          <a href="https://github.com/yashmulgaonkar/halo/issues">GitHub issue</a> or Discord.
+          Connecting doesn't restart HALO; only the Restart button does.
+        </p>
+        <div class="console-buttons">
+          <button type="button" id="console-restart">Restart &amp; capture</button>
+          <button type="button" id="console-connect">Connect</button>
+          <button type="button" id="console-disconnect">Disconnect</button>
+        </div>
+        <div id="console-status" class="console-status"></div>
+        <pre id="console-out"></pre>
+        <div class="console-buttons">
+          <button type="button" id="console-copy">Copy log</button>
+          <button type="button" id="console-download">Download log</button>
+          <button type="button" id="console-clear">Clear</button>
+        </div>
       </section>
 
       <div class="footer">

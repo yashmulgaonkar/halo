@@ -76,6 +76,8 @@ goBtn.addEventListener("click", async () => {
   goBtn.disabled = true;
   logEl.textContent = "";
   try {
+    // The Device log section may have the port open; recovery needs it to itself.
+    if (window.haloConsoleStop) await window.haloConsoleStop();
     // The picker needs a click, and HALO's port must be listed when it opens. It stays granted afterwards.
     if (!(await currentPort())) {
       setStatus("Pick HALO's port in the browser window.");
