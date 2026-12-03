@@ -79,10 +79,9 @@
         text-align: center;
         margin: 16px 0 8px;
       }
-      .recover-link {
+      .recover-row {
         display: block;
         margin-top: 12px;
-        font-size: 0.9em;
       }
       @media (prefers-color-scheme: dark) {
         body {
@@ -143,7 +142,9 @@
           <esp-web-install-button manifest="./firmware-lvgl/manifest.json">
             <button slot="activate">Install HALO LVGL firmware (new UI)</button>
           </esp-web-install-button>
-          <a class="recover-link" href="./recover.html">Recover a board stuck restarting</a>
+          <span class="recover-row">
+            <button type="button" onclick="location.href='./recover.html'">Recover HALO (stuck restarting)</button>
+          </span>
         </p>
       </section>
 
