@@ -8,7 +8,20 @@
 #include "event_log.h"
 
 namespace {
+// The T-Display-S3-Long ships with one of two touch controllers on the same bus
+// (SDA 15, SCL 10, IRQ 11): the AXS15231B at 0x3B on earlier boards, and a
+// Hynitron CST3530 at 0x58 on boards made from about mid 2026.
+enum class TouchChip : uint8_t { None, Axs, Cst };
+TouchChip g_chip = TouchChip::None;
 uint8_t g_addr = 0;
+constexpr uint8_t kAxsAddr = 0x3B;
+constexpr uint8_t kCstAddr = 0x58;
+// The CST3530 has a reset line on GPIO2. On AXS boards GPIO2 senses the battery
+// voltage instead, so it is only driven after the AXS has failed to answer.
+constexpr int kCstResetPin = 2;
+int g_cstResX = 0;
+int g_cstResY = 0;
+uint8_t g_cstRawLogs = 0;
 int g_lastX = 0;
 int g_lastY = 0;
 int g_startX = 0;
@@ -75,8 +88,101 @@ bool axsPresent(uint8_t addr) {
   return Wire1.requestFrom(addr, (uint8_t)8) == 8;
 }
 
+// CST3530 registers are 32-bit, sent most significant byte first. These
+// commands follow LilyGO's hyn_driver_for_esp32 (cst66xx family).
+bool cstCmd(uint32_t reg) {
+  Wire1.beginTransmission(kCstAddr);
+  for (int shift = 24; shift >= 0; shift -= 8) Wire1.write((uint8_t)(reg >> shift));
+  return Wire1.endTransmission() == 0;
+}
+
+bool cstRead(uint32_t reg, uint8_t* buf, uint8_t len) {
+  if (!cstCmd(reg)) return false;
+  if (Wire1.requestFrom(kCstAddr, len) != len) return false;
+  for (uint8_t i = 0; i < len; i++) buf[i] = Wire1.read();
+  return true;
+}
+
+bool cstNormalMode() {
+  bool ok = cstCmd(0xD0000400);  // leave low-power I2C mode
+  delay(1);
+  ok = cstCmd(0xD0000400);
+  ok &= cstCmd(0xD0000000);
+  ok &= cstCmd(0xD0000C00);
+  ok &= cstCmd(0xD0000100);
+  return ok;
+}
+
+// Reset the chip, then read its info block. A valid block starts with 0xCACA,
+// so a device that only acknowledges the address is not taken for a CST3530.
+bool cstProbe() {
+  pinMode(kCstResetPin, OUTPUT);
+  digitalWrite(kCstResetPin, LOW);
+  delay(8);
+  digitalWrite(kCstResetPin, HIGH);
+  delay(50);
+  uint8_t info[50];
+  for (int attempt = 0; attempt < 5; attempt++) {
+    cstNormalMode();
+    if (cstRead(0xD0030000, info, sizeof(info)) && info[2] == 0xCA && info[3] == 0xCA) {
+      g_cstResX = (info[29] << 8) | info[28];
+      g_cstResY = (info[31] << 8) | info[30];
+      uint32_t ver = ((uint32_t)info[35] << 24) | ((uint32_t)info[34] << 16) | (info[33] << 8) | info[32];
+      cstNormalMode();
+      Serial.printf("Touch CST3530 at 0x%02X, %dx%d, fw %08lx\n", kCstAddr, g_cstResX, g_cstResY, (unsigned long)ver);
+      evlog("TOUCH chip CST3530 res=%dx%d fw=%08lx", g_cstResX, g_cstResY, (unsigned long)ver);
+      return true;
+    }
+    delay(1);
+    cstCmd(0xD0000400);
+  }
+  pinMode(kCstResetPin, INPUT);  // not a CST board: hand GPIO2 back
+  return false;
+}
+
+bool readPointCst(int& x, int& y) {
+  uint8_t b[29];
+  if (!cstRead(0xD0070000, b, 9)) return false;
+  uint8_t type = b[2];
+  uint8_t fingers = b[3] & 0x0F;
+  uint8_t keys = b[3] >> 4;
+  uint8_t n = fingers + keys;
+  bool ok = n <= 5;
+  // Further points follow in a continuation read, and the checksum covers all of them.
+  if (ok && n > 1) {
+    uint8_t more = (n - 1) * 5;
+    ok = Wire1.requestFrom(kCstAddr, more) == more;
+    for (uint8_t i = 0; ok && i < more; i++) b[9 + i] = Wire1.read();
+  }
+  if (ok && n > 0) {
+    uint16_t sum = 0x55;
+    for (int i = 0; i < n * 5; i++) sum += b[4 + i];
+    ok = sum == (uint16_t)(b[0] | (b[1] << 8));
+  }
+  cstCmd(0xD00002AB);  // acknowledge the report so the chip sends the next one
+  if (!ok || type != 0xFF || fingers == 0) return false;
+  int at = keys * 5;
+  if ((b[at + 8] >> 4) == 0) return false;  // finger lifted
+  int rawX = b[at + 4] | ((b[at + 7] & 0x0F) << 8);
+  int rawY = b[at + 5] | ((b[at + 7] & 0xF0) << 4);
+  // LilyGO's driver uses the chip's coordinates as-is for the 180x640 portrait
+  // panel. Scale in case the chip reports a different resolution.
+  x = (g_cstResX > 0) ? rawX * HALO_LCD_W / g_cstResX : rawX;
+  y = (g_cstResY > 0) ? rawY * HALO_LCD_H / g_cstResY : rawY;
+  if (g_cstRawLogs < 8 && !g_tracking && g_stable == 0) {
+    g_cstRawLogs++;
+    evlog("TOUCH cst raw %d,%d -> %d,%d", rawX, rawY, x, y);
+  }
+  if (x < 0) x = 0;
+  if (y < 0) y = 0;
+  if (x >= HALO_LCD_W) x = HALO_LCD_W - 1;
+  if (y >= HALO_LCD_H) y = HALO_LCD_H - 1;
+  return true;
+}
+
 bool readPoint(int& x, int& y) {
-  if (g_addr == 0) return false;
+  if (g_chip == TouchChip::Cst) return readPointCst(x, y);
+  if (g_chip != TouchChip::Axs || g_addr == 0) return false;
   static const uint8_t cmd[11] = {0xB5, 0xAB, 0xA5, 0x5A, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00};
   Wire1.beginTransmission(g_addr);
   Wire1.write(cmd, sizeof(cmd));
@@ -262,24 +368,33 @@ void touchBegin() {
     if (Wire1.endTransmission() == 0) Serial.printf("  0x%02X\n", addr);
   }
 
-  const uint8_t prefer[] = {0x3B, 0x3C, 0x5A, 0x15};
-  for (uint8_t addr : prefer) {
-    if (axsPresent(addr)) {
-      g_addr = addr;
-      break;
-    }
-  }
-  if (g_addr == 0) {
+  // AXS15231B first: it answers at 0x3B, and probing it leaves GPIO2 alone.
+  if (axsPresent(kAxsAddr)) {
+    g_addr = kAxsAddr;
+    g_chip = TouchChip::Axs;
+  } else if (cstProbe()) {
+    g_addr = kCstAddr;
+    g_chip = TouchChip::Cst;
+  } else {
+    // Older fallback for an AXS at another address. Skip the PMU and the CST3530's
+    // addresses: anything that merely acknowledges would otherwise be taken for an
+    // AXS and read with the wrong protocol, leaving touch dead.
     for (uint8_t addr = 1; addr < 127; addr++) {
-      if (addr == 0x6A) continue;  // SY6970 PMU shares this bus.
+      if (addr == 0x6A || addr == kCstAddr || addr == 0x5A) continue;
       if (axsPresent(addr)) {
         g_addr = addr;
+        g_chip = TouchChip::Axs;
         break;
       }
     }
   }
-  if (g_addr) Serial.printf("Touch AXS15231 at 0x%02X\n", g_addr);
-  else Serial.println("Touch controller not found");
+  if (g_chip == TouchChip::Axs) {
+    Serial.printf("Touch AXS15231 at 0x%02X\n", g_addr);
+    evlog("TOUCH chip AXS15231B at 0x%02X", g_addr);
+  } else if (g_chip == TouchChip::None) {
+    Serial.println("Touch controller not found");
+    evlog("TOUCH no controller found");
+  }
 
   static lv_indev_drv_t indev;
   lv_indev_drv_init(&indev);
