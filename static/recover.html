@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recover HALO</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #000; color: #f4f7fb; font: 16px/1.5 ui-sans-serif, system-ui, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+    h1 { font-size: 26px; margin: 0 0 8px; }
+    p, li { color: #c7cfdb; }
+    a { color: #3ddc97; }
+    .panel { background: #141820; border-radius: 18px; padding: 18px; margin-top: 18px; }
+    button { background: #3ddc97; color: #04140c; border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; font-size: 16px; cursor: pointer; }
+    button:disabled { background: #2c3544; color: #93a0b5; cursor: default; }
+    .status { margin-top: 14px; font-weight: 600; }
+    .status.ok { color: #3ddc97; }
+    .status.err { color: #f07167; }
+    progress { width: 100%; height: 14px; margin-top: 12px; accent-color: #3ddc97; }
+    pre { background: #0c0e12; border-radius: 10px; padding: 12px; max-height: 260px; overflow: auto; font-size: 12px; color: #93a0b5; white-space: pre-wrap; word-break: break-word; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Recover HALO</h1>
+  <p>
+    Use this when HALO keeps restarting and the normal installer says
+    <em>"Failed to initialize"</em>. It keeps trying until it catches the board,
+    so you don't need the BOOT or RST buttons. It then installs the latest
+    HALO LVGL firmware (new UI).
+  </p>
+
+  <div class="panel">
+    <ol>
+      <li>Use Chrome or Edge on a computer, and plug HALO in with a USB-C data cable.</li>
+      <li>Click <strong>Recover HALO</strong> and pick HALO's port. It may be called
+        <em>USB JTAG/serial debug unit</em>. If it isn't listed yet, wait a second; it
+        comes and goes while HALO restarts.</li>
+      <li>Leave the cable plugged in and this tab open until it says it's done.</li>
+    </ol>
+    <button id="go">Recover HALO</button>
+    <div id="status" class="status"></div>
+    <progress id="bar" class="hidden" max="100" value="0"></progress>
+  </div>
+
+  <div id="unsupported" class="panel hidden">
+    <p>This browser can't talk to USB serial devices. Open this page in Chrome or Edge on a computer.</p>
+  </div>
+
+  <details class="panel">
+    <summary>Details</summary>
+    <pre id="log"></pre>
+  </details>
+
+  <p>
+    After recovery HALO starts in setup mode: join <strong>Halo Hotspot</strong> and open
+    <a href="http://192.168.4.1">http://192.168.4.1</a>.
+    Still stuck? See <a href="https://github.com/yashmulgaonkar/halo/wiki/Troubleshooting">Troubleshooting</a>.
+    Back to the <a href="./">installer</a>.
+  </p>
+</main>
+
+<script type="module">
+  import { ESPLoader, Transport } from "https://unpkg.com/esptool-js@0.7.1/bundle.js";
+
+  const ESPRESSIF_VID = 0x303a;
+  const TRY_FOR_MS = 90000;
+  // On the installer site the image sits next to this page; anywhere else (local testing) use the live copy.
+  const FIRMWARE_URL = location.hostname.endsWith("github.io")
+    ? new URL("./firmware-lvgl/firmware.factory.bin", location.href).href
+    : "https://yashmulgaonkar.github.io/halo/firmware-lvgl/firmware.factory.bin";
+
+  const goBtn = document.getElementById("go");
+  const statusEl = document.getElementById("status");
+  const bar = document.getElementById("bar");
+  const logEl = document.getElementById("log");
+
+  const log = (line) => { logEl.textContent += line + "\n"; logEl.scrollTop = logEl.scrollHeight; };
+  const setStatus = (text, kind = "") => { statusEl.textContent = text; statusEl.className = "status " + kind; };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const terminal = {
+    clean() {},
+    writeLine(data) { log(data); },
+    write(data) { logEl.textContent += data; },
+  };
+
+  if (!("serial" in navigator)) {
+    goBtn.disabled = true;
+    document.getElementById("unsupported").classList.remove("hidden");
+  }
+
+  // The USB port disappears and returns each time the chip restarts, and the browser hands back a
+  // new port object when it does. Always look up the current one.
+  async function currentPort() {
+    const ports = await navigator.serial.getPorts();
+    return ports.find((p) => p.getInfo().usbVendorId === ESPRESSIF_VID) || null;
+  }
+
+  // One attempt: open the port, reset into download mode over USB, and sync.
+  async function tryConnect(port) {
+    const transport = new Transport(port, false);
+    const loader = new ESPLoader({ transport, baudrate: 115200, romBaudrate: 115200, terminal });
+    try {
+      await loader.main("default_reset");
+      return loader;
+    } catch (e) {
+      log("attempt failed: " + (e && e.message ? e.message : e));
+      try { await transport.disconnect(); } catch (_) {}
+      return null;
+    }
+  }
+
+  async function catchChip() {
+    const start = Date.now();
+    let attempt = 0;
+    while (Date.now() - start < TRY_FOR_MS) {
+      const port = await currentPort();
+      if (!port) { await sleep(150); continue; }
+      attempt++;
+      setStatus(`Catching HALO between restarts (attempt ${attempt})...`);
+      const loader = await tryConnect(port);
+      if (loader) return loader;
+      await sleep(200);
+    }
+    return null;
+  }
+
+  async function fetchFirmware() {
+    const res = await fetch(FIRMWARE_URL, { cache: "no-store" });
+    if (!res.ok) throw new Error(`firmware download failed (${res.status})`);
+    return new Uint8Array(await res.arrayBuffer());
+  }
+
+  goBtn.addEventListener("click", async () => {
+    goBtn.disabled = true;
+    logEl.textContent = "";
+    try {
+      // The picker needs a click, and HALO's port must be listed when it opens. It stays granted afterwards.
+      if (!(await currentPort())) {
+        setStatus("Pick HALO's port in the browser window.");
+        await navigator.serial.requestPort({ filters: [{ usbVendorId: ESPRESSIF_VID }] });
+      }
+      setStatus("Downloading the latest firmware...");
+      const image = await fetchFirmware();
+      log(`firmware: ${image.length} bytes from ${FIRMWARE_URL}`);
+
+      const loader = await catchChip();
+      if (!loader) {
+        setStatus("Couldn't catch HALO. Unplug it, plug it back in, and try again. If it still fails, see Troubleshooting below.", "err");
+        return;
+      }
+
+      setStatus("Connected. Installing firmware, keep the cable plugged in...");
+      bar.classList.remove("hidden");
+      await loader.writeFlash({
+        fileArray: [{ data: image, address: 0x0 }],
+        flashMode: "keep",
+        flashFreq: "keep",
+        flashSize: "keep",
+        eraseAll: false,
+        compress: true,
+        reportProgress: (_i, written, total) => { bar.value = Math.round((written / total) * 100); },
+      });
+      bar.value = 100;
+      await loader.after("hard_reset");
+      try { await loader.transport.disconnect(); } catch (_) {}
+      setStatus("Done. Unplug HALO and plug it back in. It should start in setup mode (Halo Hotspot).", "ok");
+    } catch (e) {
+      log("error: " + (e && e.message ? e.message : e));
+      if (e && e.name === "NotFoundError") setStatus("No port was picked. Click Recover HALO to try again.", "err");
+      else setStatus("Recovery failed: " + (e && e.message ? e.message : e), "err");
+    } finally {
+      goBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>

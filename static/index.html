@@ -79,6 +79,11 @@
         text-align: center;
         margin: 16px 0 8px;
       }
+      .recover-link {
+        display: block;
+        margin-top: 12px;
+        font-size: 0.9em;
+      }
       @media (prefers-color-scheme: dark) {
         body {
           background-color: #111;
@@ -103,8 +108,12 @@
       <h1>Halo Firmware Installer</h1>
       <p>
         Plug the T-Display-S3 Long into this computer with USB-C and use Chrome or Edge.
-        If the installer cannot see the board, hold BOOT, tap RST, then release BOOT.
         Installing one firmware replaces the other, and Wi-Fi is entered again afterward.
+      </p>
+      <p>
+        <strong>HALO stuck restarting, or the installer says "Failed to initialize"?</strong>
+        Use <a href="./recover.html">Recover HALO</a>. It catches the board between restarts,
+        so you don't need the BOOT or RST buttons, and installs the LVGL firmware (new UI).
       </p>
 
       <section class="choice">
@@ -134,6 +143,7 @@
           <esp-web-install-button manifest="./firmware-lvgl/manifest.json">
             <button slot="activate">Install HALO LVGL firmware (new UI)</button>
           </esp-web-install-button>
+          <a class="recover-link" href="./recover.html">Recover a board stuck restarting</a>
         </p>
       </section>
 
