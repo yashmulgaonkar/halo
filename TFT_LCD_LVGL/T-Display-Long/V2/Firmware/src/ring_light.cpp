@@ -287,6 +287,19 @@ void RingLight::worker() {
   core_ = (uint8_t)xPortGetCoreID();
   Serial.printf("ring rmt %u Hz core %u\n", rmtHz_, core_);
 
+  // GPIO43 is also UART0 TX, so the ROM and bootloader's startup text reaches the ring as pixel
+  // data and leaves a couple of LEDs lit. pump() sends nothing until Wi-Fi is up, which would
+  // leave them on for several seconds. Send an all-black frame now, before the Wi-Fi join,
+  // twice in case the first one is cut short by the LEDs' latch time.
+  if (g_rmtReady) {
+    memset(buffer_, 0, sizeof(buffer_));
+    for (int i = 0; i < 2; i++) {
+      show();
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    memcpy(shown_, buffer_, sizeof(buffer_));
+  }
+
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(20));
