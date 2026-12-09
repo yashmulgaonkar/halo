@@ -215,10 +215,29 @@ void SensorHub::readParticles() {
   readings_.aqiEvac = false;
   if (!readings_.senPresent) return;
 
-  float pm1, pm25, pm4, pm10, hum, temp, voc, nox;
-  uint16_t co2 = 0;
-  int16_t err = g_sen.readMeasuredValues(pm1, pm25, pm4, pm10, hum, temp, voc, nox, co2);
-  if (err || isnan(pm25) || isnan(temp)) return;
+  // Read the raw integers: the SEN66 library scales them without checking, so its "no data
+  // yet" codes would come out as 6553.5 ug/m3, 163.8 C, 327.67 %RH and 3276.7 index points.
+  // The sensor sends 0xFFFF (PM, CO2) or 0x7FFF (humidity, temperature, VOC, NOx) until it
+  // has a value, which is the first several seconds after start.
+  constexpr uint16_t kNoneU16 = 0xFFFF;
+  constexpr int16_t kNoneS16 = 0x7FFF;
+  uint16_t pm1Raw = 0, pm25Raw = 0, pm4Raw = 0, pm10Raw = 0, co2 = 0;
+  int16_t humRaw = 0, tempRaw = 0, vocRaw = 0, noxRaw = 0;
+  int16_t err = g_sen.readMeasuredValuesAsIntegers(pm1Raw, pm25Raw, pm4Raw, pm10Raw, humRaw, tempRaw, vocRaw, noxRaw, co2);
+  if (err) return;
+  if (pm1Raw == kNoneU16 || pm25Raw == kNoneU16 || pm4Raw == kNoneU16 || pm10Raw == kNoneU16 ||
+      humRaw == kNoneS16 || tempRaw == kNoneS16) {
+    return;  // not measuring yet: leave every reading unset
+  }
+  const float pm1 = pm1Raw / 10.0f;
+  const float pm25 = pm25Raw / 10.0f;
+  const float pm4 = pm4Raw / 10.0f;
+  const float pm10 = pm10Raw / 10.0f;
+  const float hum = humRaw / 100.0f;
+  const float temp = tempRaw / 200.0f;
+  const bool vocValid = vocRaw != kNoneS16;
+  const float voc = vocValid ? vocRaw / 10.0f : 0.0f;
+  const float nox = noxRaw != kNoneS16 ? noxRaw / 10.0f : NAN;
 
   const Settings& cfg = settings();
   readings_.pm1 = pm1;
@@ -230,8 +249,8 @@ void SensorHub::readParticles() {
   readings_.voc = voc;
   appliedTemp_ = cfg.tempBias;
   appliedHum_ = cfg.humBias;
-  // NaN is the sensor's "unknown": NOx for the first ~10 s after start, and CO2
-  // (0xFFFF) for the first few seconds.
+  // NOx is unknown (NaN above) for the first ~10 s after start, and CO2 (0xFFFF) for the
+  // first few seconds.
   if (!isnan(nox)) {
     readings_.nox = nox + cfg.gasBias[6];
     appliedGas_[6] = cfg.gasBias[6];
@@ -241,7 +260,7 @@ void SensorHub::readParticles() {
     readings_.co2 = co2;
     readings_.co2Ok = true;
   }
-  readings_.vocQuality = vocQualityLabel(voc);
+  readings_.vocQuality = vocValid ? vocQualityLabel(voc) : "--";
   readings_.senOk = true;
   readings_.aqiOk = haloDisplayAqi(pm25, readings_.aqi, readings_.aqiEvac);
 }
