@@ -81,6 +81,11 @@ void copyField(char* dst, size_t n, const String& src) {
 
 const char kVersionUrl[] = "https://yashmulgaonkar.github.io/halo/firmware-lvgl/version.txt";
 const char kFirmwareUrl[] = "https://yashmulgaonkar.github.io/halo/firmware-lvgl/firmware.bin";
+// Those URLs serve the V1 build. Installing it on V2 hardware drops every sensor (V1 looks for
+// different chips on a different bus), so V2 does not check them or install from them until V2
+// has its own release channel. Update V2 over USB from TFT_LCD_LVGL/T-Display-Long/V2/Firmware.
+constexpr bool kWifiUpdates = false;
+const char kNoWifiUpdatesNote[] = "Wi-Fi updates are off on V2: the site only has V1 firmware. Update over USB.";
 
 bool clockReady() {
   return time(nullptr) > 1704067200;
@@ -1047,7 +1052,11 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "button/sen66_clean") == 0) {
     sensors().requestFanClean();
   } else if (strcmp(cmd, "update/install") == 0) {
-    if (strcmp(body, "INSTALL") == 0 && !updating_) installRequested_ = true;
+    if (!kWifiUpdates) {
+      evlog("UPDATE refused: V2 has no Wi-Fi update channel");
+    } else if (strcmp(body, "INSTALL") == 0 && !updating_) {
+      installRequested_ = true;
+    }
   } else if (strcmp(cmd, "ring") == 0) {
     if (body[0] != '{') {
       ring().setPower(isOn(body));
@@ -1510,6 +1519,13 @@ void NetworkService::sendUpdatePage(const char* heading, const char* message) {
 }
 
 void NetworkService::refreshLatest() {
+  // With no known latest version, Home Assistant shows the installed version as current, the
+  // portal shows the note, and an install request (portal or Home Assistant) has nothing to fetch.
+  if (!kWifiUpdates) {
+    updateKnown_ = false;
+    copyNote(updateNote_, sizeof(updateNote_), kNoWifiUpdatesNote);
+    return;
+  }
   EvScope scope("update-check", 500);
   if (!clockReady()) {
     if (!updateKnown_) copyNote(updateNote_, sizeof(updateNote_), "Waiting for the clock before checking the site.");
@@ -1565,6 +1581,11 @@ void NetworkService::refreshLatest() {
 
 void NetworkService::installFirmware() {
   EvScope scope("install", 500);
+  if (!kWifiUpdates) {
+    copyNote(updateNote_, sizeof(updateNote_), kNoWifiUpdatesNote);
+    if (mqtt_.connected()) publishFirmwareUpdate();
+    return;
+  }
   if (updating_ || !wifiConnected()) return;
   TlsGuard tls(20000);  // keeps the weather fetch from starting a handshake mid-download
   if (!tls.ok()) {
