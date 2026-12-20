@@ -49,9 +49,11 @@ void setup() {
   ui().begin();
   displayPump();
   sensors().begin();
+  // BLE before Wi-Fi: the BT controller aborts in coex_core_enable when it
+  // is enabled after Wi-Fi is already up.
+  ble().begin();
   network().begin();
   weather().begin();
-  ble().begin();
   pinMode(PIN_BOOT, INPUT_PULLUP);
   displayPump();
 }

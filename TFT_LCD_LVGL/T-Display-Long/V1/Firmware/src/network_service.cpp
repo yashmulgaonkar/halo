@@ -384,7 +384,9 @@ void NetworkService::begin() {
   snprintf(cmdFilter_, sizeof(cmdFilter_), "%s/cmd/#", root_);
 
   WiFi.persistent(false);
-  WiFi.setSleep(WIFI_PS_NONE);
+  // Coex demands modem sleep while the BT controller is enabled; ps NONE
+  // aborts in pm_set_sleep_type. Keep NONE (snappier Wi-Fi) when BLE is off.
+  WiFi.setSleep(settings().bleEnabled ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE);
   WiFi.setHostname(hostname_);
   WiFi.setAutoReconnect(true);
   WiFi.mode(WIFI_STA);

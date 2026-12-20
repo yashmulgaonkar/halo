@@ -6,6 +6,7 @@
 #include "ble_hub.h"
 
 #include <BLEDevice.h>
+#include <WiFi.h>
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -75,6 +76,15 @@ const ValDef kVals[kValueCount] = {
     {g_nh3, 100.0f, false, okMics},
 };
 
+// halo-<mac3>, same shape as the network service hostname. Computed here so
+// BLE can initialise before Wi-Fi (the BT controller aborts in
+// coex_core_enable when it is enabled after Wi-Fi is already up).
+void haloBleName(char out[20]) {
+  uint8_t mac[6] = {};
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);
+  snprintf(out, 20, "halo-%02x%02x%02x", mac[3], mac[4], mac[5]);
+}
+
 uint8_t statusBits(const Readings& r) {
   uint8_t b = 0;
   if (r.scdPresent) b |= 1;
@@ -133,16 +143,15 @@ BleHub& ble() {
 }
 
 void BleHub::startStack() {
-  BLEDevice::init(network().hostname());
+  char name[20];
+  haloBleName(name);
+  BLEDevice::init(name);
   server_ = BLEDevice::createServer();
   BLEServer* srv = static_cast<BLEServer*>(server_);
 
-  // GAP service with the device name so phones and scanners can identify it.
-  BLEService* gap = srv->createService(BLEUUID((uint16_t)0x1800));
-  BLECharacteristic* nameChr =
-      gap->createCharacteristic(BLEUUID((uint16_t)0x2A00), BLECharacteristic::PROPERTY_READ);
-  nameChr->setValue(std::string(network().hostname()));
-  gap->start();
+  // The library auto-creates GAP/GATT and seeds the device-name
+  // characteristic from BLEDevice::init; creating GAP again only logs
+  // "Duplicate Service start". The scan response carries the name too.
 
   svc_ = srv->createService(kServiceUuid);
   BLEService* svc = static_cast<BLEService*>(svc_);
@@ -173,11 +182,13 @@ void BleHub::startAdv() {
   advData.setServiceData(BLEUUID(kServiceUuid), std::string((const char*)snap, sizeof(snap)));
   advertising->setAdvertisementData(advData);
   BLEAdvertisementData scan;
-  scan.setName(network().hostname());
+  char name[20];
+  haloBleName(name);
+  scan.setName(name);
   advertising->setScanResponseData(scan);
   advertising->start();
   advOn_ = true;
-  evlog("BLE advertising as %s", network().hostname());
+  evlog("BLE advertising as %s", name);
 }
 
 void BleHub::pushReadings(const Readings& r) {
