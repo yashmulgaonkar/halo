@@ -12,6 +12,8 @@ struct UiStatus {
   bool wifi;
   bool mqtt;
   bool mqttConfigured;
+  bool bleOn;
+  bool bleAdv;
   bool clock24h;
   uint8_t tempUnit;
   const char* ip;

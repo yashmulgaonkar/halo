@@ -612,11 +612,12 @@ void HaloUi::refresh(const UiStatus& status) {
 
   lv_label_set_text_fmt(devBody_,
                         "Name  %s\nFirmware  " HALO_FW_VERSION
-                        "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nUptime  %s\n\n"
+                        "\nWi-Fi  %s\nIP  %s\nMQTT  %s\nBLE  %s\nUptime  %s\n\n"
                         "SCD40  %s\n%s  %s\nBME280  %s\nMiCS-4514  %s",
                         status.hostname ? status.hostname : "--", status.wifi ? "connected" : "offline",
                         status.ip ? status.ip : "--",
-                        status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"), uptime,
+                        status.mqtt ? "connected" : (status.mqttConfigured ? "waiting" : "not set"),
+                        status.bleOn ? (status.bleAdv ? "advertising" : "on") : "off", uptime,
                         r.scdPresent ? "ok" : "missing", r.senName[0] ? r.senName : "SEN55",
                         r.senPresent ? "ok" : "missing",
                         r.bmePresent ? "ok" : "missing", mics);

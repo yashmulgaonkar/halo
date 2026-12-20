@@ -4,6 +4,7 @@
 #include "aqi.h"
 #include "backlight.h"
 #include "board_pins.h"
+#include "ble_hub.h"
 #include "display_port.h"
 #include "event_log.h"
 #include "halo_ui.h"
@@ -50,6 +51,7 @@ void setup() {
   sensors().begin();
   network().begin();
   weather().begin();
+  ble().begin();
   pinMode(PIN_BOOT, INPUT_PULLUP);
   displayPump();
 }
@@ -96,6 +98,8 @@ void loop() {
   status.wifi = network().wifiConnected();
   status.mqtt = network().mqttConnected();
   status.mqttConfigured = network().mqttConfigured();
+  status.bleOn = settings().bleEnabled;
+  status.bleAdv = ble().advertising();
   status.clock24h = settings().clock24h;
   status.tempUnit = settings().tempUnit;
   status.ip = network().ip();
@@ -105,6 +109,9 @@ void loop() {
   ui().loop(status);
   noteStage("ui", mark);
   ring().markStage(3, micros() - mark);
+  mark = micros();
+  ble().poll();
+  noteStage("ble", mark);
   if ((int)status.wifi != lastWifi || (int)status.mqtt != lastMqtt) {
     evlog("LINK wifi=%d mqtt=%d rssi=%d", status.wifi, status.mqtt, status.wifi ? WiFi.RSSI() : 0);
     lastWifi = status.wifi;

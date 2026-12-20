@@ -45,6 +45,7 @@ void Settings::defaults() {
   place[0] = 0;
   nightStartMin = 0xFFFF;
   nightEndMin = 0xFFFF;
+  bleEnabled = true;
 }
 
 const char* Settings::tempUnitName() const {
@@ -99,6 +100,7 @@ void Settings::load() {
   g_prefs.getString("wplace", place, sizeof(place));
   nightStartMin = g_prefs.getUShort("nStart", nightStartMin);
   nightEndMin = g_prefs.getUShort("nEnd", nightEndMin);
+  bleEnabled = g_prefs.getBool("ble", bleEnabled);
   g_prefs.end();
   if (tz[0] == 0) copyStr(tz, sizeof(tz), "PST8PDT,M3.2.0,M11.1.0");
   if (mqttPort == 0) mqttPort = 1883;
@@ -142,5 +144,6 @@ void Settings::save() const {
   g_prefs.putString("wplace", place);
   g_prefs.putUShort("nStart", nightStartMin);
   g_prefs.putUShort("nEnd", nightEndMin);
+  g_prefs.putBool("ble", bleEnabled);
   g_prefs.end();
 }

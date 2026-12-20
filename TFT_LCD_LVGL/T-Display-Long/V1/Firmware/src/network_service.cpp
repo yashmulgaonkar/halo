@@ -15,6 +15,7 @@
 
 #include "aqi.h"
 #include "backlight.h"
+#include "ble_hub.h"
 #include "display_port.h"
 #include "event_log.h"
 #include "halo_version.h"
@@ -586,6 +587,7 @@ void NetworkService::publishDiscovery() {
   sw("history", "AQI History Enable Buffering");
   sw("page_rotation", "Auto Page Rotation");
   sw("night_mode", "Auto Night Mode");
+  sw("ble_broadcast", "BLE Broadcast");
 
   // Optional fixed night hours as HH:MM text, or "sun" to follow sunset and sunrise.
   auto timeEnt = [&](const char* key, const char* name) {
@@ -862,6 +864,7 @@ void NetworkService::publishStates(bool force) {
   pubSwitch("history", cfg.historyEnabled);
   pubSwitch("page_rotation", cfg.pageRotation);
   pubSwitch("night_mode", cfg.nightMode);
+  pubSwitch("ble_broadcast", cfg.bleEnabled);
   auto pubClock = [&](const char* key, uint16_t minutes) {
     snprintf(topic, sizeof(topic), "%s/text/%s", root_, key);
     if (minutes < 1440) clockText(minutes, true, value, sizeof(value));
@@ -960,6 +963,10 @@ void NetworkService::handleCmd(const char* cmd, const char* body) {
   } else if (strcmp(cmd, "switch/night_mode") == 0) {
     cfg.nightMode = isOn(body);
     nightMode().refresh();
+    save = true;
+  } else if (strcmp(cmd, "switch/ble_broadcast") == 0) {
+    cfg.bleEnabled = isOn(body);
+    ble().apply();
     save = true;
   } else if (strcmp(cmd, "text/night_start") == 0 || strcmp(cmd, "text/night_end") == 0) {
     uint16_t& slot = strcmp(cmd, "text/night_start") == 0 ? cfg.nightStartMin : cfg.nightEndMin;
@@ -1114,6 +1121,10 @@ void NetworkService::sendSetup() {
   if (cfg.batteryFitted) page += " checked";
   page += ">Battery fitted</label>";
   page += "<p class=sub>Leave off when HALO runs from USB only. On keeps the board's battery connected and charging.</p>";
+  page += "<label class=check><input type=checkbox name=ble value=1";
+  if (cfg.bleEnabled) page += " checked";
+  page += ">BLE broadcast</label>";
+  page += "<p class=sub>Advertises HALO over Bluetooth and serves every reading on a GATT service, for ESPHome BLE proxies and the Home Assistant Bluetooth integration.</p>";
   page += "<div class=actions><button type=submit>Save and restart</button></div></form>";
   appendRingForm(page);
   portalClose(page);
@@ -1474,7 +1485,10 @@ void NetworkService::handleSave() {
     copyField(cfg.mqttPass, sizeof(cfg.mqttPass), server_.arg("mqtt_pass"));
   }
   if (server_.hasArg("tz") && server_.arg("tz").length() > 0) copyField(cfg.tz, sizeof(cfg.tz), server_.arg("tz"));
-  if (server_.hasArg("power_form")) cfg.batteryFitted = server_.hasArg("battery");
+  if (server_.hasArg("power_form")) {
+    cfg.batteryFitted = server_.hasArg("battery");
+    cfg.bleEnabled = server_.hasArg("ble");
+  }
   cfg.save();
   String page;
   page.reserve(2500);
