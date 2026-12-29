@@ -81,8 +81,8 @@ bool haloDisplayAqi(float pm25, int& aqi, bool& evacuate) {
     a = ((200.0f - 151.0f) / (125.4f - 55.5f)) * (v - 55.5f) + 151.0f;
   } else if (v <= 225.4f) {
     a = ((300.0f - 201.0f) / (225.4f - 125.5f)) * (v - 125.5f) + 201.0f;
-  } else if (v <= 500.4f) {
-    a = ((500.0f - 301.0f) / (500.4f - 250.5f)) * (v - 250.5f) + 301.0f;
+  } else if (v <= 325.4f) {
+    a = ((500.0f - 301.0f) / (325.4f - 225.5f)) * (v - 225.5f) + 301.0f;
   } else {
     evacuate = true;
     aqi = 500;
